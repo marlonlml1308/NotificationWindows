@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Notificaciones</title>
+  <style>
+    :root {
+      --bg-color: rgba(25, 30, 40, 0.95);
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --accent: #3b82f6;
+      --border: rgba(255, 255, 255, 0.1);
+    }
+
+    /* Fondo transparente esencial para Electron frame:false */
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    /* Contenedor anclado a la parte inferior derecha */
+    #toast-container {
+      position: absolute;
+      bottom: 20px;
+      right: 20px;
+      width: 320px;
+      display: flex;
+      flex-direction: column-reverse; /* Apila de abajo hacia arriba */
+      gap: 12px;
+      padding: 10px;
+      pointer-events: none; /* Deja pasar clicks donde no hay toasts */
+    }
+
+    .toast {
+      background: var(--bg-color);
+      border-radius: 8px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      pointer-events: auto; /* Permite interacción con el toast */
+      overflow: hidden;
+      
+      /* Animación de entrada */
+      transform: translateX(120%);
+      opacity: 0;
+      transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s ease;
+    }
+
+    .toast.show {
+      transform: translateX(0);
+      opacity: 1;
+    }
+
+    .toast.closing {
+      transform: translateX(120%);
+      opacity: 0;
+    }
+
+    .toast-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 16px 8px;
+    }
+
+    .toast-title {
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--text-main);
+      margin: 0;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .close-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 16px;
+      padding: 4px;
+      line-height: 1;
+      border-radius: 4px;
+      transition: all 0.2s;
+    }
+
+    .close-btn:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .toast-body {
+      padding: 0 16px 16px;
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--text-main);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div id="toast-container"></div>
+
+  <script>
+    // Sintetizador básico de sonido usando Web Audio API
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    
+    function playNotificationSound() {
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      
+      // Tonos armónicos para un sonido de notificación agradable
+      const frequencies = [523.25, 659.25, 1046.50]; // C5, E5, C6
+      const duration = 0.3;
+      
+      frequencies.forEach((freq, index) => {
+        const oscillator = audioCtx.createOscillator();
+        const gainNode = audioCtx.createGain();
+        
+        oscillator.type = 'sine';
+        oscillator.frequency.value = freq;
+        
+        // Envolvente de volumen (Fade in muy rápido, luego fade out)
+        gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
+        const startTime = audioCtx.currentTime + (index * 0.05);
+        gainNode.gain.linearRampToValueAtTime(0.3 / frequencies.length, startTime + 0.02);
+        gainNode.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+        
+        oscillator.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+        
+        oscillator.start(startTime);
+        oscillator.stop(startTime + duration);
+      });
+    }
+
+    let isIgnoring = true; // Por defecto ignora clicks
+    
+    function checkMouseEvents(e) {
+      const isOverToast = !!e.target.closest('.toast');
+      if (isOverToast && isIgnoring) {
+        window.electronAPI.setIgnoreMouseEvents(false);
+        isIgnoring = false;
+      } else if (!isOverToast && !isIgnoring) {
+        window.electronAPI.setIgnoreMouseEvents(true, { forward: true });
+        isIgnoring = true;
+      }
+    }
+
+    window.addEventListener('mousemove', checkMouseEvents);
+    window.addEventListener('pointermove', checkMouseEvents);
+    window.addEventListener('pointerdown', checkMouseEvents);
+    window.addEventListener('touchstart', checkMouseEvents, { passive: true });
+
+    const container = document.getElementById('toast-container');
+
+    // Escuchar eventos desde el Main Process
+    window.electronAPI.onNotification((data) => {
+      const { id, titulo, mensaje } = data;
+      
+      // Reproducir sonido
+      playNotificationSound();
+
+      // Crear elemento Toast
+      const toastEl = document.createElement('div');
+      toastEl.className = 'toast';
+      toastEl.id = `toast-${id}`;
+
+      toastEl.innerHTML = `
+        <div class="toast-header">
+          <h3 class="toast-title">${titulo}</h3>
+          <button class="close-btn" data-id="${id}" aria-label="Cerrar">✕</button>
+        </div>
+        <div class="toast-body">
+          ${mensaje}
+        </div>
+      `;
+
+      // Añadir al contenedor
+      container.appendChild(toastEl);
+
+      // Trigger animation en el siguiente frame
+      requestAnimationFrame(() => {
+        toastEl.classList.add('show');
+      });
+
+      // Función para cerrar el toast
+      const closeToast = () => {
+        if (toastEl.classList.contains('closing')) return;
+        toastEl.classList.remove('show');
+        toastEl.classList.add('closing');
+
+        // Notificar al Main Process (opcional)
+        window.electronAPI.closeNotification(id);
+
+        // Restaurar estado drag para animaciones
+        toastEl.style.transition = '';
+        toastEl.style.transform = 'translateX(120%)';
+        toastEl.style.opacity = '0';
+
+        // Remover del DOM después de la animación
+        setTimeout(() => {
+          toastEl.remove();
+          // Forzar chequeo en caso de que el ratón no se haya movido tras el cierre
+          const anyToastHovered = document.querySelectorAll('.toast:hover').length > 0;
+          if (!anyToastHovered && !isIgnoring) {
+            window.electronAPI.setIgnoreMouseEvents(true, { forward: true });
+            isIgnoring = true;
+          }
+        }, 400); // Coincide con la duración de la transición CSS
+      };
+
+      // Event listener para el botón cerrar
+      const closeBtn = toastEl.querySelector('.close-btn');
+      closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeToast();
+      });
+
+      // Lógica para deslizar (swipe to dismiss) de izquierda a derecha
+      let startX = 0;
+      let currentX = 0;
+      let isDragging = false;
+
+      toastEl.addEventListener('pointerdown', (e) => {
+        // Evitar que el drag inicie si se clickea el botón de cerrar
+        if (e.target.closest('.close-btn')) return;
+        
+        isDragging = true;
+        startX = e.clientX;
+        toastEl.style.transition = 'none'; // Desactivar transición durante el drag
+        toastEl.setPointerCapture(e.pointerId);
+      });
+
+      toastEl.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        currentX = e.clientX - startX;
+        
+        // Solo permitir deslizar hacia la derecha
+        if (currentX > 0) {
+          toastEl.style.transform = `translateX(${currentX}px)`;
+          toastEl.style.opacity = 1 - (currentX / toastEl.offsetWidth);
+        }
+      });
+
+      const handleDragEnd = (e) => {
+        if (!isDragging) return;
+        isDragging = false;
+        toastEl.style.transition = ''; // Restaurar transición
+        toastEl.releasePointerCapture(e.pointerId);
+
+        // Si se deslizó más de 100px a la derecha, cerrar
+        if (currentX > 80) {
+          closeToast();
+        } else {
+          // De lo contrario, restaurar posición original
+          toastEl.style.transform = '';
+          toastEl.style.opacity = '';
+        }
+        currentX = 0;
+      };
+
+      toastEl.addEventListener('pointerup', handleDragEnd);
+      toastEl.addEventListener('pointercancel', handleDragEnd);
+    });
+  </script>
+</body>
+</html>

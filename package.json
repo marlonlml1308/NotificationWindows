@@ -1,0 +1,34 @@
+{
+  "name": "notification-service",
+  "version": "1.0.0",
+  "description": "Servicio de notificaciones toast para escritorio",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --inspect",
+    "pack": "electron-builder --dir",
+    "build": "electron-builder"
+  },
+  "build": {
+    "appId": "com.smartpos.notifications",
+    "productName": "Servicio de Notificaciones",
+    "win": {
+      "target": "portable",
+      "icon": "assets/tray-icon.png"
+    },
+    "portable": {
+      "requestExecutionLevel": "user"
+    }
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.18.2"
+  },
+  "devDependencies": {
+    "electron": "^30.0.0",
+    "electron-builder": "^26.15.3"
+  }
+}
